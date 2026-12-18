@@ -100,9 +100,9 @@ def init_triton_client(
     | aio_grpcclient.InferenceServerClient
     | aio_httpclient.InferenceServerClient
 ):
-    assert not (
-        flag.streaming and flag.protocol is not TritonProtocol.grpc
-    ), "Streaming is only allowed with gRPC protocol"
+    assert not (flag.streaming and flag.protocol is not TritonProtocol.grpc), (
+        "Streaming is only allowed with gRPC protocol"
+    )
 
     if not flag.use_aio_tritonclient:
         if flag.protocol is TritonProtocol.grpc:
