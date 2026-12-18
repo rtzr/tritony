@@ -18,11 +18,11 @@ def test_swithcing(config):
 
     sample = np.random.rand(1, 100).astype(np.float32)
     result = client(sample)
-    assert {np.isclose(result, sample).all()}
+    assert np.isclose(result, sample).all()
 
     sample_batched = np.random.rand(100, 100).astype(np.float32)
-    client(sample_batched, model_name="sample_autobatching")
-    assert np.isclose(result, sample).all()
+    result = client(sample_batched, model_name="sample_autobatching")
+    assert np.isclose(result, sample_batched).all()
 
 
 def test_with_input_name(config):

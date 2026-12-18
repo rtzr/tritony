@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 import itertools
 import logging
 import os
@@ -9,7 +10,6 @@ import time
 import warnings
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Tuple, Union
 
 import grpc
 import numpy as np
@@ -36,12 +36,12 @@ from tritony.helpers import (
 
 logger = logging.getLogger(__name__)
 
-TRITON_LOAD_DELAY = float(os.environ.get("TRITON_LOAD_DELAY", 2))
-TRITON_BACKOFF_COEFF = float(os.environ.get("TRITON_BACKOFF_COEFF", 2))
-TRITON_RETRIES = int(os.environ.get("TRITON_RETRIES", 5))
-TRITON_CLIENT_TIMEOUT = int(os.environ.get("TRITON_CLIENT_TIMEOUT", 30))
+TRITON_LOAD_DELAY = float(os.environ.get("TRITON_LOAD_DELAY", "2"))
+TRITON_BACKOFF_COEFF = float(os.environ.get("TRITON_BACKOFF_COEFF", "2"))
+TRITON_RETRIES = int(os.environ.get("TRITON_RETRIES", "5"))
+TRITON_CLIENT_TIMEOUT = int(os.environ.get("TRITON_CLIENT_TIMEOUT", "30"))
 
-InferenceResult = Union[NDArray, Tuple[NDArray, ...], List[NDArray], List[Tuple[NDArray, ...]]]
+type InferenceResult = NDArray | tuple[NDArray, ...] | list[NDArray] | list[tuple[NDArray, ...]]
 
 _executor = ThreadPoolExecutor(max_workers=ASYNC_TASKS)
 
@@ -145,7 +145,6 @@ def handle_grpc_error(grpc_error: grpc.RpcError):
     if grpc_error.code() == grpc.StatusCode.INVALID_ARGUMENT:
         raise grpc_error
     else:
-        runtime_msg = f"{grpc_error.code()} with {grpc_error.details()}"
         raise RuntimeError(grpc_error.details()) from grpc_error
 
 
@@ -231,9 +230,7 @@ async def request_async(
     elif protocol == TritonProtocol.http and not use_aio_tritonclient:
         # TODO: implement http client more efficiently
         result = triton_client.async_infer(**model_input, timeout=timeout).get_result()
-    elif protocol == TritonProtocol.grpc and use_aio_tritonclient:
-        result = await triton_client.infer(**model_input)
-    elif protocol == TritonProtocol.http and use_aio_tritonclient:
+    elif use_aio_tritonclient and protocol in (TritonProtocol.grpc, TritonProtocol.http):
         result = await triton_client.infer(**model_input)
     else:
         raise RuntimeError("Not Reachable")
@@ -344,14 +341,17 @@ class InferenceClient:
         await self._triton_client.close()
 
     def __del__(self):
-        try:
-            if asyncio.iscoroutinefunction(self._triton_client.close):
-                if not asyncio.get_event_loop().is_closed():
-                    asyncio.create_task(self._triton_client.close())
-            else:
-                self.close()
-        except Exception:
-            pass
+        client = getattr(self, "_triton_client", None)
+        if client is None:
+            return
+        if inspect.iscoroutinefunction(client.close):
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            loop.create_task(client.close())
+        else:
+            client.close()
 
     @retry((InferenceServerException, grpc.RpcError), tries=TRITON_RETRIES, delay=TRITON_LOAD_DELAY, backoff=2)
     def _renew_triton_client(
@@ -474,16 +474,14 @@ class InferenceClient:
         infer_requested_output = [client.InferRequestedOutput(output_name) for output_name in model_spec.output_name]
 
         request_id = self._get_request_id()
-        request_input = dict(
-            model_name=model_spec.name,
-            inputs=infer_input_list,
-            request_id=str(request_id),
-            model_version=model_spec.model_version,
-            outputs=infer_requested_output,
-            parameters=parameters,
-        )
-
-        return request_input
+        return {
+            "model_name": model_spec.name,
+            "inputs": infer_input_list,
+            "request_id": str(request_id),
+            "model_version": model_spec.model_version,
+            "outputs": infer_requested_output,
+            "parameters": parameters,
+        }
 
     async def aio_infer(
         self,
@@ -608,14 +606,14 @@ class InferenceClient:
             if model_spec.max_batch_size == 0:
                 result_by_output_name = list(zip(*result_by_req_id))
             else:
-                result_by_output_name = list(map(lambda ll: np.concatenate(ll, axis=0), zip(*result_by_req_id)))
+                result_by_output_name = [np.concatenate(outputs, axis=0) for outputs in zip(*result_by_req_id)]
 
             if len(result_by_output_name) == 1:
                 result_by_output_name = result_by_output_name[0]
 
             return result_by_output_name
         except (Exception, asyncio.CancelledError) as e:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             cancelled_tasks = [task for task in current_grpc_async_tasks if not task.done()]
             await _cancel_tasks(current_grpc_async_tasks)
             if isinstance(e, asyncio.CancelledError):
@@ -671,7 +669,7 @@ class InferenceClient:
                 if model_spec.max_batch_size == 0:
                     result_by_output_name = list(zip(*result_by_req_id))
                 else:
-                    result_by_output_name = list(map(lambda ll: np.concatenate(ll, axis=0), zip(*result_by_req_id)))
+                    result_by_output_name = [np.concatenate(outputs, axis=0) for outputs in zip(*result_by_req_id)]
 
                 if len(result_by_output_name) == 1:
                     result_by_output_name = result_by_output_name[0]
@@ -684,7 +682,7 @@ class InferenceClient:
                     model_spec = self.model_specs[(model_spec.name, model_spec.model_version)]
                     continue
                 else:
-                    raise e
+                    raise
 
             break
 

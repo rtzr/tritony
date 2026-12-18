@@ -12,7 +12,6 @@ from tritonclient import grpc as grpcclient
 from tritonclient import http as httpclient
 from tritonclient.grpc import aio as aio_grpcclient
 from tritonclient.grpc import model_config_pb2
-from tritonclient.grpc.aio import model_config_pb2
 from tritonclient.http import aio as aio_httpclient
 
 
@@ -38,7 +37,7 @@ def dict_to_attr(obj: dict[str, Any]) -> SimpleNamespace:
 @define
 class TritonModelInput:
     """
-    Most of the fields are mapped to model_config_pb2.ModelInput(https://github.com/triton-inference-server/common/blob/a2de06f4c80b2c7b15469fa4d36e5f6445382bad/protobuf/model_config.proto#L317)
+    Most of the fields are mapped to model_config_pb2.ModelInput(https://github.com/triton-inference-server/common/blob/r26.05/protobuf/model_config.proto#L317)
 
     Commented fields are not used.
     """
@@ -47,7 +46,7 @@ class TritonModelInput:
     dtype: str  # data_type mapping to https://github.com/triton-inference-server/client/blob/d257c0e5c3de6e15d6ef289ff2b96cecd0a69b5f/src/python/library/tritonclient/utils/__init__.py#L163-L190
 
     format: int = 0
-    dims: list[int] = []  # dims
+    dims: list[int] = attrs.field(factory=list)
 
     # reshape: list[int] = []
     # is_shape_tensor: bool = False
@@ -100,9 +99,9 @@ def init_triton_client(
     | aio_grpcclient.InferenceServerClient
     | aio_httpclient.InferenceServerClient
 ):
-    assert not (
-        flag.streaming and flag.protocol is not TritonProtocol.grpc
-    ), "Streaming is only allowed with gRPC protocol"
+    assert not (flag.streaming and flag.protocol is not TritonProtocol.grpc), (
+        "Streaming is only allowed with gRPC protocol"
+    )
 
     if not flag.use_aio_tritonclient:
         if flag.protocol is TritonProtocol.grpc:
@@ -143,9 +142,7 @@ def get_triton_client(
     :return:
     """
 
-    args = dict(model_name=model_name, model_version=model_version)
-
-    model_config = triton_client.get_model_config(**args)
+    model_config = triton_client.get_model_config(model_name=model_name, model_version=model_version)
     if protocol is TritonProtocol.http:
         model_config = dict_to_attr(model_config)
     elif protocol is TritonProtocol.grpc:
@@ -162,9 +159,7 @@ async def async_get_triton_client(
     model_version: str,
     protocol: TritonProtocol,
 ) -> tuple[int, list[TritonModelInput], list[str]]:
-    args = dict(model_name=model_name, model_version=model_version)
-
-    model_config = await triton_client.get_model_config(**args)
+    model_config = await triton_client.get_model_config(model_name=model_name, model_version=model_version)
     if protocol is TritonProtocol.http:
         model_config = dict_to_attr(model_config)
     elif protocol is TritonProtocol.grpc:
@@ -179,7 +174,7 @@ def parse_model_input(
     model_input: model_config_pb2.ModelInput | SimpleNamespace,
 ) -> TritonModelInput:
     """
-    https://github.com/triton-inference-server/common/blob/r23.08/protobuf/model_config.proto#L317-L412
+    https://github.com/triton-inference-server/common/blob/r26.05/protobuf/model_config.proto#L317-L421
     """
     RAW_DTYPE = model_input.data_type
     if isinstance(model_input.data_type, int):
