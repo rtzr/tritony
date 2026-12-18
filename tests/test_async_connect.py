@@ -25,8 +25,6 @@ def get_client(protocol, port, model_name):
 
 @pytest.mark.asyncio
 async def test_basics(async_config):
-    protocol, port = async_config
-
     client = get_client(*async_config, model_name=MODEL_NAME)
     sample = np.random.rand(1, 100).astype(np.float32)
 
@@ -48,9 +46,10 @@ async def test_multiple_tasks(async_config):
     sample = np.random.rand(1, 100).astype(np.float32)
     tasks = [client.aio_infer(sample) for client in client_list]
 
-    start_time = asyncio.get_event_loop().time()
+    loop = asyncio.get_running_loop()
+    start_time = loop.time()
     results = await asyncio.gather(*tasks)
-    end_time = asyncio.get_event_loop().time()
+    end_time = loop.time()
 
     for result in results:
         assert np.isclose(result, sample).all()

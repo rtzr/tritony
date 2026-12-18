@@ -48,7 +48,7 @@ def test_exception(config):
     # client automatically makes sub batches with (50, 2, 100)
 
     try:
-        result = client(sample)
+        client(sample)
     except RuntimeError as e:
         print(type(e))
     except grpc._channel._InactiveRpcError as e:

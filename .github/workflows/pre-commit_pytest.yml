@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
       - name: Get pip cache dir
         id: pip-cache
         run: |
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: pre-commit
     container:
-      image: nvcr.io/nvidia/tritonserver:23.08-pyt-python-py3
+      image: nvcr.io/nvidia/tritonserver:26.05-pyt-python-py3
       options:
         --shm-size=1g
         --user=root
@@ -51,16 +51,16 @@ jobs:
           TRITON_GRPC: 8001
           TRITON_RETRIES: 2
           TRITON_CLIENT_TIMEOUT: 1
-          UV_SYSTEM_PYTHON: 1
         run: |
           tritonserver --model-repo=$GITHUB_WORKSPACE/model_repository &
-          uv pip install .[tests]
-          sleep 3
+          uv venv
+          . .venv/bin/activate
+          uv pip install '.[tests]'
 
-          curl -v ${TRITON_HOST}:${TRITON_HTTP}/v2/health/ready
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://${TRITON_HOST}:${TRITON_HTTP}/v2/health/ready
           coverage run --source=tritony -m pytest
       - name: Upload coverage data to coveralls.io
-        run: coveralls --service=github
+        run: .venv/bin/coveralls --service=github
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COVERALLS_PARALLEL: true
@@ -68,7 +68,7 @@ jobs:
     name: Indicate completion to coveralls.io
     needs: pytest
     runs-on: ubuntu-latest
-    container: python:3-slim
+    container: python:3.12.16-slim
     steps:
     - name: Finished
       run: |
